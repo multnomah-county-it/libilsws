@@ -3065,8 +3065,9 @@ class Libilsws
             }
 
             // Content
-            if (!empty($this->config['smtp']['smtp_allowhtml']) && $this->config['smtp']['smtp_allowhtml'] === 'true') {
-                $mail->isHTML(true); 
+            $allowHtml = $this->config['smtp']['smtp_allowhtml'] ?? null;
+            if ($allowHtml !== null) {
+                $mail->isHTML(filter_var($allowHtml, FILTER_VALIDATE_BOOLEAN));
             }
 
             $mail->Subject = $subject;

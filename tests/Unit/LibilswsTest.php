@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Libilsws\Tests\Unit;
 
-use PHPUnit\Framework\TestCase;
 use Libilsws\Libilsws;
+use PHPMailer\PHPMailer\Exception as MailerException;
+use PHPMailer\PHPMailer\PHPMailer;
+use PHPUnit\Framework\TestCase;
 use Symfony\Component\Yaml\Yaml;
+
 class LibilswsTest extends TestCase
 {
     private string $dummyYamlPath;
@@ -61,7 +64,7 @@ YAML;
     public function testConstructorLoadsYamlProperly(): void
     {
         $ilsws = new Libilsws($this->dummyYamlPath);
-        
+
         // Assert the base URL was built correctly from the config
         $this->assertEquals('https://api.example.com:443/symws', $ilsws->baseUrl);
         $this->assertEquals('test_client', $ilsws->config['ilsws']['client_id']);
@@ -70,11 +73,11 @@ YAML;
     public function testConstructorThrowsExceptionOnMissingFile(): void
     {
         $this->expectException(\Exception::class);
-        
+
         // Redirect error_log to the null device to keep test output clean
         $nullDevice = DIRECTORY_SEPARATOR === '\\' ? 'nul' : '/dev/null';
         $originalLog = ini_set('error_log', $nullDevice);
-        
+
         try {
             new Libilsws('/path/to/nowhere.yaml');
         } finally {
@@ -84,7 +87,7 @@ YAML;
             }
         }
     }
-    
+
     public function testGetPatronAttributesMapsFieldsProperly(): void
     {
         // 1. Create a partial mock, overriding ONLY the sendGet method
@@ -169,7 +172,10 @@ YAML;
         // 2. Test plain text fallback when JSON is invalid
         $plainError = 'Raw database connection timeout';
         $result2 = $exception->errorMessage($plainError, 500);
-        $this->assertEquals('HTTP 500: SirsiDynix Web Services unavailable - Raw database connection timeout', $result2);
+        $this->assertEquals(
+            'HTTP 500: SirsiDynix Web Services unavailable - Raw database connection timeout',
+            $result2
+        );
 
         // 3. Test empty input fallback with unauthorized code
         $result3 = $exception->errorMessage('', 401);
@@ -257,8 +263,14 @@ YAML;
                         $parsedData = json_decode($data, true);
                         $address1 = $parsedData['fields']['address1'] ?? [];
 
-                        $zipField = current(array_filter($address1, fn($item) => ($item['fields']['code']['key'] ?? null) === 'ZIP'));
-                        $cityStateField = current(array_filter($address1, fn($item) => ($item['fields']['code']['key'] ?? null) === 'CITY/STATE'));
+                        $zipField = current(array_filter(
+                            $address1,
+                            fn($item) => ($item['fields']['code']['key'] ?? null) === 'ZIP'
+                        ));
+                        $cityStateField = current(array_filter(
+                            $address1,
+                            fn($item) => ($item['fields']['code']['key'] ?? null) === 'CITY/STATE'
+                        ));
 
                         $this->assertNotEmpty($zipField, 'ZIP field should be present in address1');
                         $this->assertEquals('97209', $zipField['fields']['data'] ?? null);
@@ -365,5 +377,75 @@ YAML;
         $source = file_get_contents(__DIR__ . '/../../src/Libilsws.php');
         $this->assertNotFalse($source);
         $this->assertDoesNotMatchRegularExpression('/\bcurl_close\s*\(/', $source);
+    }
+
+    public function testEmailTemplateRendersTwigAndSendsViaMailer(): void
+    {
+        $ilsws = new Libilsws($this->dummyYamlPath);
+        $ilsws->config['symphony']['template_path'] = __DIR__ . '/../../templates';
+        $ilsws->config['smtp']['smtp_allowhtml'] = 'true';
+        $ilsws->config['smtp']['smtp_replyto'] = 'reply@example.com';
+
+        $mailerMock = $this->getMockBuilder(PHPMailer::class)
+            ->setConstructorArgs([true])
+            ->onlyMethods(['send'])
+            ->getMock();
+        $mailerMock->expects($this->once())->method('send')->willReturn(true);
+        $ilsws->setMailer($mailerMock);
+
+        $result = $ilsws->emailTemplate(
+            ['barcode' => '21168000000001'],
+            'library@example.com',
+            'patron@example.com',
+            'Welcome to the library!',
+            'registration_email.html.twig.en'
+        );
+
+        $this->assertSame(1, $result);
+        $this->assertSame('Welcome to the library!', $mailerMock->Subject);
+        $this->assertStringContainsString('21168000000001', $mailerMock->Body);
+        $this->assertStringContainsString('Welcome to Multnomah County Library!', $mailerMock->Body);
+        $this->assertSame(
+            'Welcome to Multnomah County Library. Your card number is 21168000000001',
+            $mailerMock->AltBody
+        );
+        $this->assertSame('library@example.com', $mailerMock->From);
+        $this->assertSame('Multnomah Library', $mailerMock->FromName);
+        $this->assertSame([['patron@example.com', '']], $mailerMock->getToAddresses());
+        $this->assertSame('text/html', $mailerMock->ContentType);
+    }
+
+    public function testEmailTemplateReturnsZeroOnMailerException(): void
+    {
+        $ilsws = new Libilsws($this->dummyYamlPath);
+        $ilsws->config['symphony']['template_path'] = __DIR__ . '/../../templates';
+
+        $mailerMock = $this->getMockBuilder(PHPMailer::class)
+            ->setConstructorArgs([true])
+            ->onlyMethods(['send'])
+            ->getMock();
+        $mailerMock->expects($this->once())
+            ->method('send')
+            ->willThrowException(new MailerException('SMTP connect failed'));
+        $ilsws->setMailer($mailerMock);
+
+        $nullDevice = DIRECTORY_SEPARATOR === '\\' ? 'nul' : '/dev/null';
+        $originalLog = ini_set('error_log', $nullDevice);
+
+        try {
+            $result = $ilsws->emailTemplate(
+                ['barcode' => '21168000000001'],
+                'library@example.com',
+                'patron@example.com',
+                'Welcome!',
+                'registration_email.html.twig.en'
+            );
+        } finally {
+            if ($originalLog !== false) {
+                ini_set('error_log', $originalLog);
+            }
+        }
+
+        $this->assertSame(0, $result);
     }
 }

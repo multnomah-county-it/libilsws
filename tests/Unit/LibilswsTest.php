@@ -412,6 +412,7 @@ YAML;
         $this->assertSame('library@example.com', $mailerMock->From);
         $this->assertSame('Multnomah Library', $mailerMock->FromName);
         $this->assertSame([['patron@example.com', '']], $mailerMock->getToAddresses());
+        $this->assertSame([['reply@example.com', '']], $mailerMock->getReplyToAddresses());
         $this->assertSame('text/html', $mailerMock->ContentType);
     }
 

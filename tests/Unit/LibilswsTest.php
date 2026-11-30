@@ -42,6 +42,7 @@ smtp:
   smtp_port: 587
   smtp_from: library@example.com
   smtp_fromname: Multnomah Library
+  smtp_allowhtml: true
 debug:
   config: false
   connect: false
@@ -382,8 +383,8 @@ YAML;
     public function testEmailTemplateRendersTwigAndSendsViaMailer(): void
     {
         $ilsws = new Libilsws($this->dummyYamlPath);
+        $this->assertTrue($ilsws->config['smtp']['smtp_allowhtml']);
         $ilsws->config['symphony']['template_path'] = __DIR__ . '/../../templates';
-        $ilsws->config['smtp']['smtp_allowhtml'] = 'true';
         $ilsws->config['smtp']['smtp_replyto'] = 'reply@example.com';
 
         $mailerMock = $this->getMockBuilder(PHPMailer::class)
@@ -448,5 +449,40 @@ YAML;
         }
 
         $this->assertSame(0, $result);
+    }
+
+    public function testEmailTemplateHandlesAllowHtmlStringAndFalseValues(): void
+    {
+        $ilsws = new Libilsws($this->dummyYamlPath);
+        $ilsws->config['symphony']['template_path'] = __DIR__ . '/../../templates';
+
+        $mailerMock = $this->getMockBuilder(PHPMailer::class)
+            ->setConstructorArgs([true])
+            ->onlyMethods(['send'])
+            ->getMock();
+        $mailerMock->expects($this->exactly(2))->method('send')->willReturn(true);
+        $ilsws->setMailer($mailerMock);
+
+        $ilsws->config['smtp']['smtp_allowhtml'] = 'true';
+        $result = $ilsws->emailTemplate(
+            ['barcode' => '21168000000001'],
+            'library@example.com',
+            'patron@example.com',
+            'Welcome!',
+            'registration_email.html.twig.en'
+        );
+        $this->assertSame(1, $result);
+        $this->assertSame('text/html', $mailerMock->ContentType);
+
+        $ilsws->config['smtp']['smtp_allowhtml'] = false;
+        $result = $ilsws->emailTemplate(
+            ['barcode' => '21168000000001'],
+            'library@example.com',
+            'patron@example.com',
+            'Welcome!',
+            'registration_email.html.twig.en'
+        );
+        $this->assertSame(1, $result);
+        $this->assertSame('text/plain', $mailerMock->ContentType);
     }
 }

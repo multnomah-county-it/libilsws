@@ -518,12 +518,18 @@ YAML;
         $secondResult = $ilsws->emailTemplate(
             ['barcode' => '21168000000002'],
             'library@example.com',
-            'patron@example.com',
+            'patron2@example.com',
             'Second message',
             'registration_email.html.twig.en'
         );
 
         $this->assertSame(1, $secondResult);
         $this->assertSame('text/html', $mailerMock->ContentType);
+        $this->assertSame([['patron2@example.com', '']], $mailerMock->getToAddresses());
+        $secondMimeMessage = $mailerMock->getSentMIMEMessage();
+        $this->assertStringContainsString('Content-Type: multipart/alternative', $secondMimeMessage);
+        $this->assertStringContainsString('Subject: Second message', $secondMimeMessage);
+        $this->assertStringContainsString('Your card number is 21168000000002', $secondMimeMessage);
+        $this->assertStringNotContainsString('21168000000001', $secondMimeMessage);
     }
 }

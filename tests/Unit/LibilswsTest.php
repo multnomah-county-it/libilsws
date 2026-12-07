@@ -485,4 +485,51 @@ YAML;
         $this->assertSame(1, $result);
         $this->assertSame('text/plain', $mailerMock->ContentType);
     }
+
+    public function testEmailTemplatePreSendBuildsMultipartMimeAndPreservesContentTypeOnReuse(): void
+    {
+        $ilsws = new Libilsws($this->dummyYamlPath);
+        $this->assertTrue($ilsws->config['smtp']['smtp_allowhtml']);
+        $ilsws->config['symphony']['template_path'] = __DIR__ . '/../../templates';
+
+        $mailerMock = $this->getMockBuilder(PHPMailer::class)
+            ->setConstructorArgs([true])
+            ->onlyMethods(['postSend'])
+            ->getMock();
+        $mailerMock->expects($this->exactly(2))->method('postSend')->willReturn(true);
+        $ilsws->setMailer($mailerMock);
+
+        $result = $ilsws->emailTemplate(
+            ['barcode' => '21168000000001'],
+            'library@example.com',
+            'patron@example.com',
+            'Welcome to the library!',
+            'registration_email.html.twig.en'
+        );
+
+        $this->assertSame(1, $result);
+        $this->assertSame('text/html', $mailerMock->ContentType);
+        $mimeMessage = $mailerMock->getSentMIMEMessage();
+        $this->assertStringContainsString('Content-Type: multipart/alternative', $mimeMessage);
+        $this->assertStringContainsString('Welcome to Multnomah County Library!', $mimeMessage);
+        $this->assertStringContainsString('Your card number is 21168000000001', $mimeMessage);
+
+        unset($ilsws->config['smtp']['smtp_allowhtml']);
+        $secondResult = $ilsws->emailTemplate(
+            ['barcode' => '21168000000002'],
+            'library@example.com',
+            'patron2@example.com',
+            'Second message',
+            'registration_email.html.twig.en'
+        );
+
+        $this->assertSame(1, $secondResult);
+        $this->assertSame('text/html', $mailerMock->ContentType);
+        $this->assertSame([['patron2@example.com', '']], $mailerMock->getToAddresses());
+        $secondMimeMessage = $mailerMock->getSentMIMEMessage();
+        $this->assertStringContainsString('Content-Type: multipart/alternative', $secondMimeMessage);
+        $this->assertStringContainsString('Subject: Second message', $secondMimeMessage);
+        $this->assertStringContainsString('Your card number is 21168000000002', $secondMimeMessage);
+        $this->assertStringNotContainsString('21168000000001', $secondMimeMessage);
+    }
 }

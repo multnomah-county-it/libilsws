@@ -13,7 +13,7 @@
         "php": ">=8.3",
         "ext-curl": "*",
         "ext-json": "*",
-        "phpmailer/phpmailer": "^7.2",
+        "phpmailer/phpmailer": "^7.4",
         "symfony/yaml": "^6.4.50 || ^7.4.25",
         "twig/twig": "^3.31.1"
     },
